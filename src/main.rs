@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2016 John Colagioia <john@colagioia.net>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 extern crate getopts;
 extern crate time;
 
