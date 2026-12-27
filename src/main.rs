@@ -32,9 +32,8 @@ fn main() {
     let mut select_year = year;
     let mut select_yoff = yoff;
     if opts.has_year && opts.year < i16::max_value() {
-        select_year = opts.year;
-        let rem = select_year % 2;
-        select_yoff = (rem + if rem < 0 { 2 } else { 0 }) as usize * 3;
+        select_year = i32::from(opts.year);
+        select_yoff = year_offset(select_year);
     }
 
     let wd = (select_yoff + month * 3 + day - 1) % dpw;
@@ -71,7 +70,8 @@ fn main() {
             }
 
             let dd = if select_month == month { day } else { 1000 };
-            let days = format_days(moff, dpm, dpw, dd);
+            let offset = (select_yoff + select_month * dpm) % dpw;
+            let days = format_days(offset, dpm, dpw, dd);
             month_text = format!("{}{}", month_text, days.0);
             if select_month == 2 {
                 month_text = format!("{}--  Peer  Day  --", month_text);
@@ -127,7 +127,7 @@ fn main() {
     }
 
     if !opts.has_year && !opts.has_month {
-        let mut datestr = format!("{}, {:02} of {}", dow[wd], day, moy[month % 11]);
+        let mut datestr = format!("{}, {:02} of {}", dow[wd], day, moy[month]);
         let mut daystr = format!("{:02}.{:02}", month + 1, day);
         if day == 34 {
             if month == 2 {
@@ -184,58 +184,55 @@ fn format_days(moff: usize, dpm: usize, dpw: usize, highlight: usize) -> (String
     (month, if moff == 0 { 3 } else { 0 })
 }
 
-fn current_day(current_time: time::Tm) -> (i16, usize, usize, usize) {
+fn current_day(current_time: time::Tm) -> (i32, usize, usize, usize) {
     let epoch_days_offset = 1483889;
     let seconds_per_day = 86400;
     let now = current_time.to_timespec();
-    let days_since_epoch = (epoch_days_offset + now.sec / seconds_per_day) as i32;
-    let days_per_year = 365;
-    let leap_year = 4;
-    let not_leap_year = 33;
-    let days_per_month = 33;
-
-    let mut count = 1;
-    let mut days_remaining = days_since_epoch;
-    let mut year = 0;
-    while days_remaining > days_per_year + 1 {
-        days_remaining -= days_per_year;
-        year += 1;
-        if count > not_leap_year {
-            count = 1;
-        }
-        if count % leap_year == 0 {
-            days_remaining -= 1;
-        }
-        count += 1;
-    }
-    if days_remaining == days_per_year + 1 && count % leap_year == 0 {
-        days_remaining = 0;
-        year += 1;
-    }
-
-    let mut month = 0;
-    while days_remaining > days_per_month {
-        month += 1;
-        days_remaining -= days_per_month;
-        if month == 3 || month == 7 || month == 11 {
-            days_remaining -= 1;
-        }
-    }
-
-    let day = days_remaining;
-
-    (
-        year,
-        month as usize,
-        day as usize + 1,
-        (year % 2 * 3) as usize,
-    )
+    let days_since_epoch = (epoch_days_offset + now.sec.div_euclid(seconds_per_day)) as i32;
+    date_from_days(days_since_epoch)
 }
 
-fn is_leap_year(year: i16) -> bool {
-    let rem = year % 33 + if year < 0 { 33 } else { 0 };
+fn year_offset(year: i32) -> usize {
+    year.rem_euclid(2) as usize * 3
+}
 
-    rem != 0 && rem % 4 == 0
+fn date_from_days(mut days: i32) -> (i32, usize, usize, usize) {
+    // Day zero is 1 Jabim. Subtract only complete years and months.
+    let year_length = |year| 365 + i32::from(is_leap_year(year));
+    let mut year = 0;
+    while days < 0 {
+        year -= 1;
+        days += year_length(year);
+    }
+    while days >= year_length(year) {
+        days -= year_length(year);
+        year += 1;
+    }
+
+    // Peer Day and the Torrent Feast follow months 3 and 7. Any leap
+    // day stays at the end of month 11, just as in the printed calendar.
+    let mut month = 0;
+    while month < 10 {
+        let length = if month == 2 || month == 6 { 34 } else { 33 };
+        if days < length {
+            break;
+        }
+        days -= length;
+        month += 1;
+    }
+    (year, month, days as usize + 1, year_offset(year))
+}
+
+fn is_leap_year(year: i32) -> bool {
+    let position = year.rem_euclid(33);
+    if position == 0 || position % 4 != 0 {
+        return false;
+    }
+    // Skip the first leap after each 4,264-year boundary. Year zero
+    // starts the calendar, so the first cycle still has all eight leaps.
+    let previous_leap = year - if position == 4 { 5 } else { 4 };
+    let boundary = (year - 1).div_euclid(4264) * 4264;
+    boundary == 0 || previous_leap > boundary
 }
 
 fn what_holiday(month: usize, day: usize) -> String {
@@ -300,5 +297,54 @@ fn month_zipper(months: LinkedList<String>, buffer: &str, front: usize) {
         }
 
         println!("{}", full_line.trim_end());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_date_in_a_full_cycle() {
+        let mut elapsed = 0;
+        for year in 0..33 {
+            let leap = [4, 8, 12, 16, 20, 24, 28, 32].contains(&year);
+            assert_eq!(is_leap_year(year), leap);
+            for month in 0..11 {
+                let last = match month {
+                    2 | 6 => 34,
+                    10 if leap => 34,
+                    _ => 33,
+                };
+                for day in 1..=last {
+                    assert_eq!(
+                        date_from_days(elapsed),
+                        (year, month, day, year as usize % 2 * 3)
+                    );
+                    elapsed += 1;
+                }
+            }
+        }
+        assert_eq!(elapsed, 33 * 365 + 8);
+        assert_eq!(date_from_days(elapsed), (33, 0, 1, 3));
+    }
+
+    #[test]
+    fn epoch_and_readme_example() {
+        assert_eq!(date_from_days(-1), (-1, 10, 34, 3));
+        assert_eq!(date_from_days(0), (0, 0, 1, 0));
+        // 2016-05-31 UTC, the example in the README.
+        let example = time::at_utc(time::Timespec::new(1_464_652_800, 0));
+        assert_eq!(current_day(example), (4109, 1, 28, 3));
+    }
+
+    #[test]
+    fn the_first_leap_after_4264_is_skipped() {
+        assert!(is_leap_year(4261));
+        assert!(!is_leap_year(4265));
+        assert!(is_leap_year(4269));
+        let start = 4265 * 365 + 129 * 8 + 1;
+        assert_eq!(date_from_days(start + 364), (4265, 10, 33, 3));
+        assert_eq!(date_from_days(start + 365), (4266, 0, 1, 0));
     }
 }

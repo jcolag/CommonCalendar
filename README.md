@@ -142,7 +142,7 @@ Organizing them in hopes of making the months feel like a progression through th
 
 Remember that the calendar was designed to be eleven months of thirty-three days, with two days left over.  The remaining days are [Intercalation](https://en.wikipedia.org/wiki/Intercalation_%28timekeeping%29).  For convenience, they are epagomenal days, outside of any month.
 
-The first epagomenal day comes between Yanar and Shkumbe.  Peer Day is intended to celebrate freedom and equality.
+The first epagomenal day comes between Trogool and Yanar.  Peer Day is intended to celebrate freedom and equality.
 
 The second comes between Skarl and Mikon.  The Torrent Feast celebrates sharing and decentralization, and is intended to combine with the New Year celebration.
 
